@@ -1,0 +1,214 @@
+/* Home Page Styling */
+/* Reset */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* Body Base Style */
+body {
+  font-family: Arial, sans-serif;
+  background-color: #f7f7f7;
+}
+
+/* Hero Section */
+.hero-banner {
+  background: url('../imgs/fos_reg.jpg') no-repeat center center;
+  background-size: cover;
+  height: 50vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: relative;
+  color: white;
+}
+
+.hero-banner::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0,0,0,0.45);
+  z-index: 1;
+}
+
+.hero-text {
+  z-index: 2;
+  text-align: center;
+}
+
+.hero-text h1 {
+  font-size: 48px;
+  font-weight: bold;
+  font-family: 'Roboto', sans-serif;
+  text-shadow: 1px 1px 5px rgba(0,0,0,0.4);
+}
+
+/* Intro Section */
+.intro {
+  padding: 60px 20px;
+  text-align: center;
+  background: url('../imgs/light grey.jpg') no-repeat center center fixed;
+}
+
+.intro-content {
+  max-width: 800px;
+  margin: auto;
+}
+
+.intro-content h2 {
+  font-size: 32px;
+  color: #2c3e50;
+  margin-bottom: 20px;
+}
+
+.intro-content p {
+  font-size: 18px;
+  color: #555;
+  margin-bottom: 40px;
+  line-height: 1.6;
+}
+
+/* Buttons */
+.home-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.home-btn {
+  text-decoration: none;
+  padding: 12px 30px;
+  border-radius: 25px;
+  font-weight: bold;
+  font-size: 16px;
+  transition: 0.3s ease;
+}
+
+.home-btn.login {
+  background-image: linear-gradient(45deg, #00C9FF, #92FE9D);
+  color: white;
+}
+
+.home-btn.register {
+  background-color: #C6FF00;
+  color: #333;
+}
+
+.home-btn:hover {
+  opacity: 0.9;
+}
+
+/* Footer & Header adjustments */
+header, footer {
+  width: 100%;
+}
+
+.carousel {
+  position: relative;
+  width: 100%;
+  height: 450px;
+  overflow: hidden;
+}
+
+.carousel-slide {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 1s ease-in-out;
+}
+
+.carousel-slide.active {
+  opacity: 1;
+  z-index: 1;
+}
+
+.carousel-slide img {
+  width: 100%;
+  height: 100%;
+  object-fit: content;
+}
+
+.caption {
+  position: absolute;
+  bottom: 200px;
+  left: 50%;
+  transform: translateX(-50%);
+  background-color: rgba(0,0,0,0.6);
+  color: white;
+  padding: 15px 30px;
+  border-radius: 10px;
+  font-size: 48px;
+  font-weight: bold;
+  text-align: center;
+}
+
+.welcome-cta {
+  text-align: center;
+  padding: 30px 20px;
+   background: url('../imgs/lg.jpg') no-repeat center center fixed;
+  border-radius: 12px;
+  box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.cta-text {
+  font-size: 18px;
+  font-weight: 500;
+  color: #2c3e50;
+  margin-bottom: 20px;
+}
+
+.cta-text .highlight {
+  color: #2c5364;
+  font-weight: bold;
+}
+
+.cta-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+}
+
+.btn {
+  text-decoration: none;
+  padding: 10px 20px;
+  border-radius: 25px;
+  font-weight: bold;
+  font-size: 16px;
+  transition: all 0.3s ease;
+}
+
+.register-btn {
+  background-color: #01184d;
+  color: #ffffff;
+}
+
+.register-btn:hover {
+  background-color: #b0e600;
+}
+
+.login-btn {
+  background: linear-gradient(45deg, #00C9FF, #92FE9D);
+  color: white;
+}
+
+.login-btn:hover {
+  opacity: 0.9;
+}
+
+nav a {
+  color: white;
+  text-decoration: none;
+  font-weight: 700;   /* controls thickness */
+  transition: color 0.3s;
+}
+
+nav a:hover {
+  color: #C6FF00;
+}

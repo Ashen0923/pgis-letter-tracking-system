@@ -1,0 +1,167 @@
+/* Reset and base setup */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+header {
+  background: linear-gradient(to right, #0f2027, #203a43, #2c5364);
+  color: white;
+  width: 100%;
+}
+
+.header-container {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  padding: 20px 5vw;
+  width: 100%;
+  overflow-x: hidden;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: 'Great Vibes', cursive;
+  font-size: 32px;
+  white-space: nowrap;
+}
+
+.logo img {
+  height: 50px;
+  max-width: 100%;
+}
+
+nav {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 30px;
+  font-weight: 500;
+}
+
+nav a {
+  color: white;
+  text-decoration: none;
+  transition: color 0.3s;
+  font-weight: bold;
+}
+
+nav a:hover {
+  color: #C6FF00;
+}
+
+.auth-buttons {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.auth-buttons a {
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-weight: bold;
+  text-decoration: none;
+}
+
+.auth-buttons .register {
+  background-color: #C6FF00;
+  color: #333;
+}
+
+.auth-buttons .login {
+  background-image: linear-gradient(45deg, #00C9FF, #92FE9D);
+  color: white;
+}
+
+.user-circle {
+  height: 38px;
+  width: 38px;
+  background-color: #C6FF00;
+  color: #203a43;
+  font-weight: bold;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: 50%;
+  font-size: 18px;
+}
+
+/* Modal Styling */
+  .modal-overlay {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw;
+    height: 100vh;
+    background-color: rgba(0, 0, 0, 0.5);
+    display: none; /* Hidden by default */
+    justify-content: center;
+    align-items: center;
+    z-index: 9999;
+  }
+
+  .modal-box {
+    background: #fff;
+    padding: 30px;
+    border-radius: 10px;
+    width: 90%;
+    max-width: 400px;
+    text-align: center;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+  }
+
+  .modal-box h3 {
+    font-size: 20px;
+    color: #2c3e50;
+    margin-bottom: 10px;
+  }
+
+  .modal-box p {
+    font-size: 16px;
+    color: #555;
+    margin-bottom: 20px;
+  }
+
+  .modal-buttons {
+    display: flex;
+    justify-content: center;
+    gap: 15px;
+  }
+
+  .modal-buttons button {
+    padding: 8px 16px;
+    border: none;
+    border-radius: 6px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background-color 0.3s;
+  }
+
+  .modal-buttons button:first-child {
+    background-color: #e74c3c;
+    color: white;
+  }
+
+  .modal-buttons button:last-child {
+    background-color: #ccc;
+    color: #333;
+  }
+
+
+@media (max-width: 768px) {
+  .header-container {
+    grid-template-columns: 1fr;
+    row-gap: 15px;
+    text-align: center;
+  }
+
+  nav {
+    justify-content: center;
+  }
+
+  .auth-buttons {
+    justify-content: center;
+  }
+}

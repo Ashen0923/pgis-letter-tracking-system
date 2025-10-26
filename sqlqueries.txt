@@ -1,0 +1,50 @@
+use pgis_tracking;
+
+SELECT * FROM Users;
+SELECT * FROM Letter;
+SELECT * FROM Letter_Assignment;
+SELECT * FROM Tracking_History;
+
+USE pgis_tracking;
+GO
+
+CREATE TABLE Users (
+    user_id INT IDENTITY(1,1) PRIMARY KEY,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    password VARCHAR(255) NOT NULL,
+    full_name VARCHAR(100),
+    role VARCHAR(50) NOT NULL DEFAULT 'Officer', -- Admin, Officer, Pion
+    created_at DATETIME DEFAULT GETDATE()
+);
+
+
+-- 2. Letter Table
+CREATE TABLE Letter (
+    letter_id INT IDENTITY(1,1) PRIMARY KEY,
+    subject VARCHAR(255) NOT NULL,
+    sender VARCHAR(100) NOT NULL,
+    recipient VARCHAR(100) NOT NULL,
+    received_date DATE NOT NULL,
+    entered_time DATETIME DEFAULT GETDATE(),
+    status VARCHAR(50) DEFAULT 'Pending'
+);
+
+-- 3. Letter Assignment Table
+CREATE TABLE Letter_Assignment (
+    assignment_id INT IDENTITY(1,1) PRIMARY KEY,
+    letter_id INT FOREIGN KEY REFERENCES Letter(letter_id),
+    assigned_by INT FOREIGN KEY REFERENCES Users(user_id),
+    assigned_to INT FOREIGN KEY REFERENCES Users(user_id),
+    assigned_date DATETIME DEFAULT GETDATE(),
+    note TEXT
+);
+
+-- 4. Tracking History Table
+CREATE TABLE Tracking_History (
+    track_id INT IDENTITY(1,1) PRIMARY KEY,
+    letter_id INT FOREIGN KEY REFERENCES Letter(letter_id),
+    from_user INT FOREIGN KEY REFERENCES Users(user_id),
+    to_user INT FOREIGN KEY REFERENCES Users(user_id),
+    action VARCHAR(100),
+    timestamp DATETIME DEFAULT GETDATE()
+);

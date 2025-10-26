@@ -1,0 +1,131 @@
+/* Reset */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* Body Setup */
+/* Background image for the whole page */
+body {
+  margin: 0;
+  padding: 0;
+  font-family: Arial, sans-serif;
+  min-height: 100vh;
+  background: url('../imgs/fos_reg1.jpg') no-repeat center center fixed;
+  background-size: cover;
+  position: center;
+}
+
+/* Overlay to control opacity */
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 100%;
+  opacity: 0;
+  z-index: -1;
+}
+
+/* Centered form */
+.form-container {
+  background-color: rgba(248, 247, 247, 0.95); /* slightly see-through white */
+  max-width: 450px;
+  margin: 80px auto;
+  padding: 30px;
+  border-radius: 15px;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+}
+
+h2 {
+  text-align: center;
+  font-size: 28px;
+  margin-bottom: 20px;
+}
+
+/* Error/Success styling */
+.error, .success {
+  text-align: center;
+  margin: 10px 0;
+}
+
+
+.logo {
+  font-family: 'Great Vibes', cursive !important;
+}
+
+
+/* Header and Footer Full Width */
+header, footer {
+  width: 100%;
+}
+
+/* Centered Registration Form */
+.form-container {
+  max-width: 400px;
+  margin: 60px auto;
+  padding: 30px;
+  background-color: rgb(233, 229, 229);
+  border-radius: 10px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+}
+
+.form-container h2 {
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+
+/* Labels and Inputs */
+label {
+  margin-top: 12px;
+  display: block;
+  font-weight: bold;
+}
+
+input, select {
+  width: 100%;
+  padding: 10px;
+  margin-top: 5px;
+  border-radius: 5px;
+  border: 1px solid #ccc;
+}
+
+input[type="submit"] {
+  background-color: #2c5364;
+  color: white;
+  font-weight: bold;
+  margin-top: 15px;
+  border: none;
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+input[type="submit"]:hover {
+  background-color: #1e3c50;
+}
+
+/* Feedback */
+.error {
+  color: red;
+  margin-top: 10px;
+}
+
+.success {
+  color: green;
+  margin-top: 10px;
+}
+
+nav a {
+  color: white;
+  text-decoration: none;
+  font-weight: 700;   /* controls thickness */
+  transition: color 0.3s;
+}
+
+nav a:hover {
+  color: #C6FF00;
+}
+
