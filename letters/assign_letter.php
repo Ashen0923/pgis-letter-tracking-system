@@ -13,13 +13,14 @@ if ($_SESSION['role'] !== 'Secretary') {
 }
 
 include '../db_connection.php';
+require_once '../includes/notification_functions.php';
 
 $error = '';
 $success = '';
 
 // Handle form submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $letter_id = (int)$_POST['letter_id'];
+    $letter_id = trim($_POST['letter_id']);
     $assigned_to = (int)$_POST['assigned_to'];
     $note = trim($_POST['note']);
     
@@ -42,6 +43,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $sql_track = "INSERT INTO Tracking_History (letter_id, from_user, to_user, action) VALUES (?, ?, ?, ?)";
             $track_params = array($letter_id, $_SESSION['user_id'], $assigned_to, "Assigned");
             sqlsrv_query($conn, $sql_track, $track_params);
+            
+            // Create notification for assigned user
+            notify_letter_assigned($conn, $letter_id, $_SESSION['user_id'], $assigned_to, $note);
             
             $success = "Letter assigned successfully!";
         }

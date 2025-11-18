@@ -85,7 +85,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <option value="">-- Select Role --</option>
       <option value="Pion">Pion</option>
       <option value="Secretary">Secretary</option>
+      <option value="Director">Director</option>
       <option value="Officer">Officer</option>
+      <option value="Deputy Registrar">Deputy Registrar</option>
+      <option value="Assistant Registrar">Assistant Registrar</option>
+      <option value="Deputy Bursor">Deputy Bursor</option>
     </select>
 
     <input type="submit" value="Register">

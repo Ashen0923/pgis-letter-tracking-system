@@ -15,14 +15,14 @@ if ($_SESSION['role'] !== 'Pion') {
 include '../db_connection.php';
 
 $user_id = $_SESSION['user_id'];
-$letter_id = isset($_GET['letter_id']) ? (int)$_GET['letter_id'] : 0;
+$letter_id = isset($_GET['letter_id']) ? trim($_GET['letter_id']) : '';
 
 $error = '';
 $success = '';
 
 // Get letter details
 $letter_details = null;
-if ($letter_id > 0) {
+if (!empty($letter_id)) {
     $sql_letter = "SELECT l.letter_id, l.subject, l.sender, l.recipient, l.status 
                    FROM Letter l 
                    WHERE l.letter_id = ?";

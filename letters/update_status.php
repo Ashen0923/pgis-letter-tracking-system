@@ -13,6 +13,7 @@ if (!in_array($_SESSION['role'], ['Secretary', 'Officer', 'Pion'])) {
 }
 
 include '../db_connection.php';
+require_once '../includes/notification_functions.php';
 
 $error = '';
 $success = '';
@@ -20,9 +21,9 @@ $letter = null;
 $user_id = $_SESSION['user_id'];
 
 // Get letter ID from URL
-$letter_id = isset($_GET['letter_id']) ? (int)$_GET['letter_id'] : 0;
+$letter_id = isset($_GET['letter_id']) ? trim($_GET['letter_id']) : '';
 
-if ($letter_id > 0) {
+if (!empty($letter_id)) {
     // Get letter details
     $sql = "SELECT l.*, 
             u1.full_name as assigned_to_name,
@@ -63,6 +64,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $letter) {
         if ($stmt_update === false) {
             $error = "Error updating status: " . print_r(sqlsrv_errors(), true);
         } else {
+            $old_status = $letter['status'];
+            
             // If forwarding to another user
             if ($new_status === 'Forwarded' && $forward_to > 0) {
                 // Create new assignment
@@ -75,12 +78,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $letter) {
                 $track_params = array($letter_id, $user_id, $forward_to, 'Forwarded');
                 sqlsrv_query($conn, $sql_track, $track_params);
                 
+                // Create notification for forwarded user
+                notify_letter_assigned($conn, $letter_id, $user_id, $forward_to, $action_note);
+                
+                // Notify current assignee about status change
+                if (!empty($letter['assigned_to_name'])) {
+                    // Get assigned_to user_id
+                    $assigned_to_sql = "SELECT assigned_to FROM Letter_Assignment WHERE letter_id = ? AND assigned_date = (SELECT MAX(assigned_date) FROM Letter_Assignment WHERE letter_id = ?)";
+                    $assigned_to_stmt = sqlsrv_query($conn, $assigned_to_sql, array($letter_id, $letter_id));
+                    if ($assigned_to_stmt !== false) {
+                        $assigned_to_row = sqlsrv_fetch_array($assigned_to_stmt, SQLSRV_FETCH_ASSOC);
+                        if ($assigned_to_row && $assigned_to_row['assigned_to'] != $user_id) {
+                            notify_status_change($conn, $letter_id, $assigned_to_row['assigned_to'], $old_status, $new_status, $user_id);
+                        }
+                    }
+                }
+                
                 $success = "Letter status updated and forwarded successfully!";
             } else {
                 // Just update tracking history with status change
                 $sql_track = "INSERT INTO Tracking_History (letter_id, from_user, to_user, action) VALUES (?, ?, ?, ?)";
                 $track_params = array($letter_id, $user_id, null, $new_status);
                 sqlsrv_query($conn, $sql_track, $track_params);
+                
+                // Notify current assignee about status change
+                if (!empty($letter['assigned_to_name'])) {
+                    // Get assigned_to user_id
+                    $assigned_to_sql = "SELECT assigned_to FROM Letter_Assignment WHERE letter_id = ? AND assigned_date = (SELECT MAX(assigned_date) FROM Letter_Assignment WHERE letter_id = ?)";
+                    $assigned_to_stmt = sqlsrv_query($conn, $assigned_to_sql, array($letter_id, $letter_id));
+                    if ($assigned_to_stmt !== false) {
+                        $assigned_to_row = sqlsrv_fetch_array($assigned_to_stmt, SQLSRV_FETCH_ASSOC);
+                        if ($assigned_to_row && $assigned_to_row['assigned_to'] != $user_id) {
+                            notify_status_change($conn, $letter_id, $assigned_to_row['assigned_to'], $old_status, $new_status, $user_id);
+                        }
+                    }
+                }
+                
+                // Notify letter creator about status change
+                $creator_sql = "SELECT from_user FROM Tracking_History WHERE letter_id = ? AND action = 'Letter Created'";
+                $creator_stmt = sqlsrv_query($conn, $creator_sql, array($letter_id));
+                if ($creator_stmt !== false) {
+                    $creator_row = sqlsrv_fetch_array($creator_stmt, SQLSRV_FETCH_ASSOC);
+                    if ($creator_row && $creator_row['from_user'] != $user_id) {
+                        notify_status_change($conn, $letter_id, $creator_row['from_user'], $old_status, $new_status, $user_id);
+                    }
+                }
                 
                 $success = "Letter status updated successfully!";
             }

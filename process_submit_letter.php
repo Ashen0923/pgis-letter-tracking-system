@@ -18,6 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $sender = trim($_POST['sender']);
     $recipient = trim($_POST['recipient']);
     $received_date = $_POST['received_date'];
+    // Use PHP's current time with timezone (set in db_connection.php)
     $entered_time = date('Y-m-d H:i:s');
 
     // Validation
@@ -26,21 +27,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    // Insert letter into database and get the generated ID in one query
-    $sql = "INSERT INTO Letter (subject, sender, recipient, received_date, entered_time, status) 
-            OUTPUT INSERTED.letter_id 
-            VALUES (?, ?, ?, ?, ?, 'Pending')";
-    $params = array($subject, $sender, $recipient, $received_date, $entered_time);
+    // Generate letter ID using stored procedure
+    $generated_letter_id = '';
+    $sql_generate_id = "DECLARE @NewID VARCHAR(20); EXEC sp_GenerateLetterID @NewLetterID = @NewID OUTPUT; SELECT @NewID AS letter_id;";
+    $stmt_generate = sqlsrv_query($conn, $sql_generate_id);
+
+    if ($stmt_generate === false) {
+        header("Location: letters/submit_letter.php?error=" . urlencode("Error generating letter ID: " . print_r(sqlsrv_errors(), true)));
+        exit;
+    }
+
+    // Get the generated letter_id from the result
+    $id_row = sqlsrv_fetch_array($stmt_generate, SQLSRV_FETCH_ASSOC);
+    sqlsrv_free_stmt($stmt_generate);
+
+    if ($id_row === false || empty($id_row['letter_id'])) {
+        header("Location: letters/submit_letter.php?error=" . urlencode("Failed to generate letter ID."));
+        exit;
+    }
+
+    $generated_letter_id = $id_row['letter_id'];
+
+    // Insert letter into database with the generated ID
+    $sql = "INSERT INTO Letter (letter_id, subject, sender, recipient, received_date, entered_time, status) 
+            VALUES (?, ?, ?, ?, ?, ?, 'Pending')";
+    $params = array($generated_letter_id, $subject, $sender, $recipient, $received_date, $entered_time);
     $stmt = sqlsrv_query($conn, $sql, $params);
 
     if ($stmt === false) {
         header("Location: letters/submit_letter.php?error=" . urlencode("Error submitting letter: " . print_r(sqlsrv_errors(), true)));
         exit;
     }
-
-    // Get the generated letter_id from the OUTPUT clause
-    $id_row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC);
-    $generated_letter_id = $id_row['letter_id'];
     
     // Debug: Log the generated letter ID
     error_log("Generated Letter ID: " . $generated_letter_id);

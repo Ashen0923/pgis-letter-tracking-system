@@ -1,12 +1,11 @@
 use pgis_tracking;
+Go;
 
 SELECT * FROM Users;
 SELECT * FROM Letter;
 SELECT * FROM Letter_Assignment;
 SELECT * FROM Tracking_History;
 
-USE pgis_tracking;
-GO
 
 CREATE TABLE Users (
     user_id INT IDENTITY(1,1) PRIMARY KEY,
@@ -48,3 +47,684 @@ CREATE TABLE Tracking_History (
     action VARCHAR(100),
     timestamp DATETIME DEFAULT GETDATE()
 );
+
+
+CREATE TABLE Notifications (
+    notification_id INT IDENTITY(1,1) PRIMARY KEY,
+    user_id INT FOREIGN KEY REFERENCES Users(user_id),
+    letter_id INT FOREIGN KEY REFERENCES Letter(letter_id),
+    notification_type VARCHAR(50) NOT NULL, -- 'assignment', 'status_change', 'reminder', 'system'
+    title VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL,
+    is_read BIT DEFAULT 0,
+    priority VARCHAR(20) DEFAULT 'normal', -- 'low', 'normal', 'high', 'urgent'
+    created_at DATETIME DEFAULT GETDATE(),
+    read_at DATETIME NULL,
+    expires_at DATETIME NULL,
+    action_url VARCHAR(500) NULL -- Link to relevant page
+);
+
+CREATE TABLE Notification_Preferences (
+    user_id INT FOREIGN KEY REFERENCES Users(user_id),
+    email_notifications BIT DEFAULT 1,
+    assignment_notifications BIT DEFAULT 1,
+    status_change_notifications BIT DEFAULT 1,
+    reminder_notifications BIT DEFAULT 1
+);
+
+-- ============================================
+-- MIGRATION: Change Letter ID to YY_MM_NN Format
+-- ============================================
+-- Step 1: Delete test data (optional - only if you want to clear existing data)
+-- Uncomment the following lines if you want to delete test data:
+/*
+DELETE FROM Notifications;
+DELETE FROM Tracking_History;
+DELETE FROM Letter_Assignment;
+DELETE FROM Letter;
+*/
+
+-- Step 2: Drop Foreign Key Constraints
+-- Find and drop all foreign keys referencing Letter(letter_id)
+-- SQL Server may have auto-generated constraint names, so we'll find them dynamically
+DECLARE @FKName NVARCHAR(200);
+DECLARE @SQL NVARCHAR(MAX);
+
+-- Drop FK in Letter_Assignment
+SELECT @FKName = name 
+FROM sys.foreign_keys 
+WHERE parent_object_id = OBJECT_ID('Letter_Assignment') 
+AND referenced_object_id = OBJECT_ID('Letter');
+
+IF @FKName IS NOT NULL
+BEGIN
+    SET @SQL = 'ALTER TABLE Letter_Assignment DROP CONSTRAINT ' + QUOTENAME(@FKName);
+    EXEC sp_executesql @SQL;
+END
+
+-- Drop FK in Tracking_History
+SELECT @FKName = name 
+FROM sys.foreign_keys 
+WHERE parent_object_id = OBJECT_ID('Tracking_History') 
+AND referenced_object_id = OBJECT_ID('Letter');
+
+IF @FKName IS NOT NULL
+BEGIN
+    SET @SQL = 'ALTER TABLE Tracking_History DROP CONSTRAINT ' + QUOTENAME(@FKName);
+    EXEC sp_executesql @SQL;
+END
+
+-- Drop FK in Notifications
+SELECT @FKName = name 
+FROM sys.foreign_keys 
+WHERE parent_object_id = OBJECT_ID('Notifications') 
+AND referenced_object_id = OBJECT_ID('Letter');
+
+IF @FKName IS NOT NULL
+BEGIN
+    SET @SQL = 'ALTER TABLE Notifications DROP CONSTRAINT ' + QUOTENAME(@FKName);
+    EXEC sp_executesql @SQL;
+END
+GO
+
+-- Step 3: Alter Letter Table - Change letter_id from INT IDENTITY to VARCHAR
+-- Since you're deleting test data, we'll drop and recreate the Letter table
+-- First, we need to drop the primary key constraint (find the actual constraint name)
+DECLARE @PKConstraintName NVARCHAR(200);
+DECLARE @SQL NVARCHAR(MAX);
+
+SELECT @PKConstraintName = name 
+FROM sys.key_constraints 
+WHERE parent_object_id = OBJECT_ID('Letter') AND type = 'PK';
+
+IF @PKConstraintName IS NOT NULL
+BEGIN
+    SET @SQL = 'ALTER TABLE Letter DROP CONSTRAINT ' + QUOTENAME(@PKConstraintName);
+    EXEC sp_executesql @SQL;
+END
+
+-- Drop and recreate the Letter table
+IF OBJECT_ID('Letter', 'U') IS NOT NULL
+    DROP TABLE Letter;
+GO
+
+CREATE TABLE Letter (
+    letter_id VARCHAR(20) PRIMARY KEY,  -- Changed from INT IDENTITY to VARCHAR
+    subject VARCHAR(255) NOT NULL,
+    sender VARCHAR(100) NOT NULL,
+    recipient VARCHAR(100) NOT NULL,
+    received_date DATE NOT NULL,
+    entered_time DATETIME DEFAULT GETDATE(),
+    status VARCHAR(50) DEFAULT 'Pending'
+);
+GO
+
+-- Step 4: Alter Related Tables - Change letter_id columns from INT to VARCHAR
+ALTER TABLE Letter_Assignment
+    ALTER COLUMN letter_id VARCHAR(20) NOT NULL;
+GO
+
+ALTER TABLE Tracking_History
+    ALTER COLUMN letter_id VARCHAR(20) NOT NULL;
+GO
+
+ALTER TABLE Notifications
+    ALTER COLUMN letter_id VARCHAR(20) NULL;  -- NULL because notifications might not always have letter_id
+GO
+
+-- Step 5: Recreate Foreign Key Constraints
+ALTER TABLE Letter_Assignment
+    ADD CONSTRAINT FK_Letter_Assignment_Letter 
+    FOREIGN KEY (letter_id) REFERENCES Letter(letter_id);
+GO
+
+ALTER TABLE Tracking_History
+    ADD CONSTRAINT FK_Tracking_History_Letter 
+    FOREIGN KEY (letter_id) REFERENCES Letter(letter_id);
+GO
+
+ALTER TABLE Notifications
+    ADD CONSTRAINT FK_Notifications_Letter 
+    FOREIGN KEY (letter_id) REFERENCES Letter(letter_id);
+GO
+
+-- Step 6: Create Stored Procedure to Generate Letter ID
+-- This procedure generates letter IDs in format: YY_MM_NN (e.g., 25_11_01)
+-- Thread-safe with proper transaction handling
+CREATE PROCEDURE sp_GenerateLetterID
+    @NewLetterID VARCHAR(20) OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+    
+    BEGIN TRANSACTION;
+    
+    BEGIN TRY
+        DECLARE @YearPrefix VARCHAR(2);
+        DECLARE @MonthPrefix VARCHAR(2);
+        DECLARE @CurrentPrefix VARCHAR(6);
+        DECLARE @MaxNumber INT;
+        DECLARE @NextNumber INT;
+        DECLARE @NumberString VARCHAR(10);
+        DECLARE @Pattern VARCHAR(10);
+        
+        -- Get current year (last 2 digits) and month (2 digits with leading zero)
+        SET @YearPrefix = RIGHT(CAST(YEAR(GETDATE()) AS VARCHAR(4)), 2);
+        SET @MonthPrefix = RIGHT('0' + CAST(MONTH(GETDATE()) AS VARCHAR(2)), 2);
+        SET @CurrentPrefix = @YearPrefix + '_' + @MonthPrefix + '_';
+        SET @Pattern = @CurrentPrefix + '%';
+        
+        -- Find the maximum number for current year/month
+        -- Extract the number part from existing letter_ids that match the current prefix
+        -- Pattern: YY_MM_NN where NN can be 2 or more digits
+        SELECT @MaxNumber = ISNULL(MAX(
+            CAST(
+                SUBSTRING(letter_id, LEN(@CurrentPrefix) + 1, LEN(letter_id)) AS INT
+            )
+        ), 0)
+        FROM Letter WITH (UPDLOCK, ROWLOCK)
+        WHERE letter_id LIKE @Pattern
+        AND ISNUMERIC(SUBSTRING(letter_id, LEN(@CurrentPrefix) + 1, LEN(letter_id))) = 1;
+        
+        -- Increment to get next number
+        SET @NextNumber = @MaxNumber + 1;
+        
+        -- Format number with leading zeros (minimum 2 digits)
+        -- For numbers < 100: use 2 digits (01, 02, ..., 99)
+        -- For numbers >= 100: use as many digits as needed (100, 101, ..., 999, etc.)
+        IF @NextNumber < 100
+            SET @NumberString = RIGHT('00' + CAST(@NextNumber AS VARCHAR(10)), 2);
+        ELSE
+            SET @NumberString = CAST(@NextNumber AS VARCHAR(10));
+        
+        -- Generate the new letter ID
+        SET @NewLetterID = @CurrentPrefix + @NumberString;
+        
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- Test the stored procedure (optional)
+/*
+DECLARE @TestID VARCHAR(20);
+EXEC sp_GenerateLetterID @NewLetterID = @TestID OUTPUT;
+SELECT @TestID AS GeneratedLetterID;
+*/
+
+-- ============================================
+-- FIX TIME DIFFERENCE IN entered_time COLUMN
+-- ============================================
+-- The entered_time column may have incorrect time due to timezone differences
+-- Use these queries to correct the time
+
+-- Option 1: Check current time difference
+-- First, check a few sample records to see the time difference
+SELECT 
+    letter_id,
+    entered_time AS CurrentEnteredTime,
+    GETDATE() AS CurrentServerTime,
+    DATEDIFF(HOUR, entered_time, GETDATE()) AS HoursDifference
+FROM Letter
+ORDER BY entered_time DESC;
+
+-- Option 2: Add hours to correct time (if time is behind)
+-- Example: If your time is 5 hours behind, add 5 hours
+-- Replace 5 with your actual hour difference
+/*
+UPDATE Letter
+SET entered_time = DATEADD(HOUR, 5, entered_time);
+*/
+
+-- Option 3: Subtract hours to correct time (if time is ahead)
+-- Example: If your time is 3 hours ahead, subtract 3 hours
+-- Replace 3 with your actual hour difference
+/*
+UPDATE Letter
+SET entered_time = DATEADD(HOUR, -3, entered_time);
+*/
+
+-- Option 4: Add minutes to correct time (for more precise adjustment)
+-- Example: If your time is 5 hours and 30 minutes behind
+/*
+UPDATE Letter
+SET entered_time = DATEADD(MINUTE, 330, entered_time);  -- 5 hours 30 minutes = 330 minutes
+*/
+
+-- Option 5: Set to a specific timezone offset (e.g., UTC+5:30 for India)
+-- This adds 5 hours and 30 minutes to all entered_time values
+/*
+UPDATE Letter
+SET entered_time = DATEADD(MINUTE, 330, entered_time);
+*/
+
+-- Option 6: Update only future records (if you've already fixed the default)
+-- This only updates records created after a certain date
+/*
+UPDATE Letter
+SET entered_time = DATEADD(HOUR, 5, entered_time)
+WHERE entered_time >= '2025-01-01';  -- Adjust date as needed
+*/
+
+-- Option 7: Update default constraint to use timezone-aware time
+-- First, check if there's a default constraint
+/*
+SELECT name, definition
+FROM sys.default_constraints
+WHERE parent_object_id = OBJECT_ID('Letter')
+AND parent_column_id = COLUMNPROPERTY(OBJECT_ID('Letter'), 'entered_time', 'ColumnId');
+*/
+
+-- To update the default constraint (if needed):
+-- Note: SQL Server doesn't directly support timezone in GETDATE()
+-- You may need to use GETUTCDATE() and add offset, or use SYSDATETIMEOFFSET()
+/*
+-- Drop existing default constraint (replace 'DF_Letter_entered_time' with actual constraint name)
+ALTER TABLE Letter
+DROP CONSTRAINT DF_Letter_entered_time;  -- Replace with actual constraint name
+
+-- Add new default with timezone offset (example: UTC+5:30)
+ALTER TABLE Letter
+ADD CONSTRAINT DF_Letter_entered_time 
+DEFAULT DATEADD(MINUTE, 330, GETUTCDATE()) FOR entered_time;
+*/
+
+-- RECOMMENDED: Use this query after determining your time difference
+-- Replace X with the number of hours to add (positive) or subtract (negative)
+-- Example: If time is 5 hours behind, use: DATEADD(HOUR, 5, entered_time)
+-- Example: If time is 3 hours ahead, use: DATEADD(HOUR, -3, entered_time)
+
+-- STEP 1: First, backup your data (optional but recommended)
+/*
+SELECT * INTO Letter_Backup_TimeFix FROM Letter;
+*/
+
+-- STEP 2: Check the difference first (run Option 1 above)
+
+-- STEP 3: Update all records (uncomment and adjust the hour difference)
+/*
+BEGIN TRANSACTION;
+
+UPDATE Letter
+SET entered_time = DATEADD(HOUR, 5, entered_time);  -- Change 5 to your hour difference
+
+-- Verify the update
+SELECT TOP 10 
+    letter_id,
+    entered_time,
+    GETDATE() AS CurrentTime,
+    DATEDIFF(HOUR, entered_time, GETDATE()) AS HoursDiff
+FROM Letter
+ORDER BY entered_time DESC;
+
+-- If the results look correct, commit the transaction
+COMMIT TRANSACTION;
+
+-- If something is wrong, rollback instead:
+-- ROLLBACK TRANSACTION;
+*/
+
+-- ============================================
+-- FIX 5 HOUR TIME DIFFERENCE (Your Specific Case)
+-- ============================================
+-- Your server time is 5 hours behind local time
+-- You entered at 9:50 PM but server recorded 4:50 PM
+-- Solution: Add 5 hours to all entered_time values
+
+-- STEP 1: Backup your data first (IMPORTANT!)
+SELECT * INTO Letter_Backup_TimeFix FROM Letter;
+GO
+
+-- STEP 2: Verify the time difference before fixing
+SELECT 
+    letter_id,
+    entered_time AS CurrentEnteredTime,
+    DATEADD(HOUR, 5, entered_time) AS CorrectedEnteredTime,
+    GETDATE() AS CurrentServerTime
+FROM Letter
+ORDER BY entered_time DESC;
+GO
+
+-- STEP 3: Fix all records by adding 5 hours
+BEGIN TRANSACTION;
+
+UPDATE Letter
+SET entered_time = DATEADD(HOUR, 5, entered_time);
+
+-- Verify the update - check a few records
+SELECT TOP 10 
+    letter_id,
+    entered_time AS CorrectedTime,
+    GETDATE() AS CurrentServerTime,
+    DATEDIFF(HOUR, entered_time, GETDATE()) AS HoursDiff
+FROM Letter
+ORDER BY entered_time DESC;
+
+-- If the corrected times look right, commit the transaction
+COMMIT TRANSACTION;
+
+-- If something looks wrong, rollback instead:
+-- ROLLBACK TRANSACTION;
+GO
+
+-- STEP 4: (Optional) Fix the default constraint for future records
+-- This ensures new letters will have the correct time automatically
+-- First, find the constraint name:
+SELECT name, definition
+FROM sys.default_constraints
+WHERE parent_object_id = OBJECT_ID('Letter')
+AND parent_column_id = COLUMNPROPERTY(OBJECT_ID('Letter'), 'entered_time', 'ColumnId');
+GO
+
+-- Then update the default (replace 'DF_Letter_entered_time' with actual name from above):
+/*
+ALTER TABLE Letter
+DROP CONSTRAINT DF_Letter_entered_time;  -- Replace with actual constraint name
+
+ALTER TABLE Letter
+ADD CONSTRAINT DF_Letter_entered_time 
+DEFAULT DATEADD(HOUR, 5, GETDATE()) FOR entered_time;
+GO
+*/
+
+-- ============================================
+-- SIMPLE SOLUTION: USE CURRENT TIME (GETDATE())
+-- ============================================
+-- Update entered_time to use current server time directly
+-- No adding or subtracting - just use GETDATE()
+
+-- OPTION 1: Update Default Constraint for Future Records
+-- This ensures new letters will use current time (GETDATE())
+
+-- STEP 1: Find the actual constraint name
+-- Run this query first to see the exact constraint name:
+SELECT 
+    name AS ConstraintName,
+    definition AS ConstraintDefinition
+FROM sys.default_constraints
+WHERE parent_object_id = OBJECT_ID('Letter')
+AND parent_column_id = COLUMNPROPERTY(OBJECT_ID('Letter'), 'entered_time', 'ColumnId');
+GO
+
+-- STEP 2: After running STEP 1, you'll see the actual constraint name
+-- It might be something like: DF__Letter__entered__[random_chars]
+-- Copy that exact name and use it in STEP 3
+
+-- STEP 3: Drop and recreate the constraint
+-- Replace 'DF__Letter__entered__XXXXX' with the actual name from STEP 1
+/*
+DECLARE @ConstraintName NVARCHAR(200);
+
+-- Get the constraint name dynamically
+SELECT @ConstraintName = name
+FROM sys.default_constraints
+WHERE parent_object_id = OBJECT_ID('Letter')
+AND parent_column_id = COLUMNPROPERTY(OBJECT_ID('Letter'), 'entered_time', 'ColumnId');
+
+-- Drop the constraint if it exists
+IF @ConstraintName IS NOT NULL
+BEGIN
+    DECLARE @SQL NVARCHAR(MAX);
+    SET @SQL = 'ALTER TABLE Letter DROP CONSTRAINT ' + QUOTENAME(@ConstraintName);
+    EXEC sp_executesql @SQL;
+    PRINT 'Dropped constraint: ' + @ConstraintName;
+END
+ELSE
+BEGIN
+    PRINT 'No default constraint found for entered_time column';
+END
+
+-- Add new constraint with GETDATE()
+ALTER TABLE Letter
+ADD CONSTRAINT DF_Letter_entered_time 
+DEFAULT GETDATE() FOR entered_time;
+
+PRINT 'Created new constraint: DF_Letter_entered_time with GETDATE()';
+GO
+*/
+
+-- ALTERNATIVE: Simple one-step solution (recommended)
+-- This automatically finds and drops the old constraint, then creates a new one
+DECLARE @ConstraintName NVARCHAR(200);
+DECLARE @SQL NVARCHAR(MAX);
+
+-- Find the constraint name
+SELECT @ConstraintName = name
+FROM sys.default_constraints
+WHERE parent_object_id = OBJECT_ID('Letter')
+AND parent_column_id = COLUMNPROPERTY(OBJECT_ID('Letter'), 'entered_time', 'ColumnId');
+
+-- Drop the old constraint if it exists
+IF @ConstraintName IS NOT NULL
+BEGIN
+    SET @SQL = 'ALTER TABLE Letter DROP CONSTRAINT ' + QUOTENAME(@ConstraintName);
+    EXEC sp_executesql @SQL;
+    PRINT 'Dropped old constraint: ' + @ConstraintName;
+END
+
+-- Add new constraint with GETDATE()
+ALTER TABLE Letter
+ADD CONSTRAINT DF_Letter_entered_time 
+DEFAULT GETDATE() FOR entered_time;
+
+PRINT 'Created new constraint with GETDATE()';
+GO
+
+-- ============================================
+-- REMOVE DEFAULT CONSTRAINT (Use PHP Time Instead)
+-- ============================================
+-- Since PHP is now setting the time with correct timezone,
+-- we can remove the database default to ensure PHP time is always used
+-- This ensures entered_time always comes from PHP, not SQL Server
+
+DECLARE @ConstraintName2 NVARCHAR(200);
+DECLARE @SQL2 NVARCHAR(MAX);
+
+-- Find the constraint name
+SELECT @ConstraintName2 = name
+FROM sys.default_constraints
+WHERE parent_object_id = OBJECT_ID('Letter')
+AND parent_column_id = COLUMNPROPERTY(OBJECT_ID('Letter'), 'entered_time', 'ColumnId');
+
+-- Drop the constraint if it exists (so PHP time is always used)
+IF @ConstraintName2 IS NOT NULL
+BEGIN
+    SET @SQL2 = 'ALTER TABLE Letter DROP CONSTRAINT ' + QUOTENAME(@ConstraintName2);
+    EXEC sp_executesql @SQL2;
+    PRINT 'Removed default constraint. entered_time will now always use PHP time.';
+END
+ELSE
+BEGIN
+    PRINT 'No default constraint found. PHP time will be used.';
+END
+GO
+
+-- OPTION 2: Update All Existing Records to Current Time
+-- WARNING: This will set ALL entered_time values to the current time
+-- This will lose the original entry times for historical records
+-- Only use this if you want to reset all times to now
+/*
+BEGIN TRANSACTION;
+
+UPDATE Letter
+SET entered_time = GETDATE();
+
+-- Verify
+SELECT TOP 10
+    letter_id,
+    entered_time,
+    GETDATE() AS CurrentTime
+FROM Letter
+ORDER BY entered_time DESC;
+
+COMMIT TRANSACTION;
+GO
+*/
+
+-- OPTION 3: Update Only Recent Records (Last 24 hours) to Current Time
+-- This updates only letters entered in the last 24 hours
+/*
+BEGIN TRANSACTION;
+
+UPDATE Letter
+SET entered_time = GETDATE()
+WHERE entered_time >= DATEADD(DAY, -1, GETDATE());
+
+-- Verify
+SELECT 
+    letter_id,
+    entered_time,
+    GETDATE() AS CurrentTime
+FROM Letter
+WHERE entered_time >= DATEADD(DAY, -1, GETDATE())
+ORDER BY entered_time DESC;
+
+COMMIT TRANSACTION;
+GO
+*/
+
+-- ============================================
+-- IDENTIFY EXACT TIME DIFFERENCE (More Precise)
+-- ============================================
+-- Use these queries to find the exact time gap including minutes
+
+-- Query 1: Show time difference in hours, minutes, and seconds
+-- This will help you see the exact difference
+SELECT 
+    letter_id,
+    entered_time AS CurrentEnteredTime,
+    GETDATE() AS CurrentServerTime,
+    DATEDIFF(HOUR, entered_time, GETDATE()) AS HoursDiff,
+    DATEDIFF(MINUTE, entered_time, GETDATE()) AS MinutesDiff,
+    DATEDIFF(SECOND, entered_time, GETDATE()) AS SecondsDiff,
+    -- Calculate exact hours with decimal precision
+    CAST(DATEDIFF(MINUTE, entered_time, GETDATE()) AS FLOAT) / 60.0 AS ExactHoursDiff
+FROM Letter
+WHERE entered_time >= DATEADD(DAY, -1, GETDATE())  -- Only recent records
+ORDER BY entered_time DESC;
+GO
+
+-- Query 2: Show average time difference across all records
+-- This gives you the average offset
+SELECT 
+    AVG(CAST(DATEDIFF(MINUTE, entered_time, GETDATE()) AS FLOAT)) / 60.0 AS AverageHoursDifference,
+    AVG(CAST(DATEDIFF(MINUTE, entered_time, GETDATE()) AS FLOAT)) AS AverageMinutesDifference
+FROM Letter
+WHERE entered_time >= DATEADD(DAY, -7, GETDATE());  -- Last 7 days
+GO
+
+-- Query 3: Show what the corrected time would look like with different offsets
+-- Adjust the minutes value (300 = 5 hours, 330 = 5.5 hours, etc.)
+SELECT 
+    letter_id,
+    entered_time AS CurrentTime,
+    DATEADD(MINUTE, 300, entered_time) AS Plus5Hours,      -- 5 hours = 300 minutes
+    DATEADD(MINUTE, 330, entered_time) AS Plus5_5Hours,     -- 5.5 hours = 330 minutes
+    DATEADD(MINUTE, 315, entered_time) AS Plus5_25Hours,   -- 5.25 hours = 315 minutes
+    DATEADD(MINUTE, 305, entered_time) AS Plus5_083Hours,   -- 5.083 hours = 305 minutes
+    GETDATE() AS CurrentServerTime
+FROM Letter
+WHERE entered_time >= DATEADD(DAY, -1, GETDATE())
+ORDER BY entered_time DESC;
+GO
+
+-- Query 4: Interactive - Find the best match
+-- This compares your entered_time with current time and shows which offset matches best
+DECLARE @TestOffsets TABLE (
+    OffsetMinutes INT,
+    OffsetDescription VARCHAR(50)
+);
+
+INSERT INTO @TestOffsets VALUES
+    (300, '5 hours (300 min)'),
+    (305, '5 hours 5 min (305 min)'),
+    (310, '5 hours 10 min (310 min)'),
+    (315, '5 hours 15 min (315 min)'),
+    (320, '5 hours 20 min (320 min)'),
+    (325, '5 hours 25 min (325 min)'),
+    (330, '5 hours 30 min (330 min)');
+
+SELECT 
+    t.OffsetDescription,
+    AVG(ABS(DATEDIFF(MINUTE, DATEADD(MINUTE, t.OffsetMinutes, l.entered_time), GETDATE()))) AS AvgMinutesOff
+FROM Letter l
+CROSS JOIN @TestOffsets t
+WHERE l.entered_time >= DATEADD(DAY, -1, GETDATE())
+GROUP BY t.OffsetMinutes, t.OffsetDescription
+ORDER BY AvgMinutesOff ASC;  -- Lowest value = best match
+GO
+
+-- ============================================
+-- PRECISE FIX BASED ON YOUR FINDINGS
+-- ============================================
+-- After running the queries above, use the offset that gives the best match
+
+-- Example: If you find the best match is 5 hours and 15 minutes (315 minutes):
+/*
+BEGIN TRANSACTION;
+
+UPDATE Letter
+SET entered_time = DATEADD(MINUTE, 315, entered_time);  -- 5 hours 15 minutes
+
+-- Verify
+SELECT TOP 10
+    letter_id,
+    entered_time AS CorrectedTime,
+    GETDATE() AS CurrentTime,
+    DATEDIFF(MINUTE, entered_time, GETDATE()) AS MinutesDiff
+FROM Letter
+ORDER BY entered_time DESC;
+
+COMMIT TRANSACTION;
+GO
+*/
+
+-- Example: If you find the best match is exactly 5 hours (300 minutes):
+/*
+BEGIN TRANSACTION;
+
+UPDATE Letter
+SET entered_time = DATEADD(MINUTE, 300, entered_time);  -- Exactly 5 hours
+
+-- Verify
+SELECT TOP 10
+    letter_id,
+    entered_time AS CorrectedTime,
+    GETDATE() AS CurrentTime,
+    DATEDIFF(MINUTE, entered_time, GETDATE()) AS MinutesDiff
+FROM Letter
+ORDER BY entered_time DESC;
+
+COMMIT TRANSACTION;
+GO
+*/
+
+-- ============================================
+-- MANUAL ADJUSTMENT QUERY
+-- ============================================
+-- If you know the exact time you entered a letter, use this to calculate the exact offset:
+
+-- Example: You entered a letter at '2025-11-15 21:50:00' (9:50 PM)
+--          But it was recorded as '2025-11-15 16:50:00' (4:50 PM)
+--          Run this to find the exact difference:
+/*
+SELECT 
+    DATEDIFF(MINUTE, '2025-11-15 16:50:00', '2025-11-15 21:50:00') AS ExactMinutesDifference;
+-- This will show: 300 minutes (5 hours)
+*/
+
+-- Then use that exact value in the UPDATE:
+/*
+BEGIN TRANSACTION;
+
+UPDATE Letter
+SET entered_time = DATEADD(MINUTE, 300, entered_time);  -- Use the exact minutes from above
+
+COMMIT TRANSACTION;
+GO
+*/

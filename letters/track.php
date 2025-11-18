@@ -11,8 +11,11 @@ include '../db_connection.php';
 
 $user_role = $_SESSION['role'];
 $status_filter = isset($_GET['status']) ? $_GET['status'] : '';
+$filter_received_date = isset($_GET['filter_received_date']) ? trim($_GET['filter_received_date']) : '';
+$filter_sender = isset($_GET['filter_sender']) ? trim($_GET['filter_sender']) : '';
+$filter_subject = isset($_GET['filter_subject']) ? trim($_GET['filter_subject']) : '';
 
-// Build WHERE clause based on status filter
+// Build WHERE clause based on filters
 $where_conditions = array();
 $params = array();
 
@@ -21,9 +24,24 @@ if (!empty($status_filter)) {
     $params[] = $status_filter;
 }
 
+if (!empty($filter_received_date)) {
+    $where_conditions[] = "l.received_date = ?";
+    $params[] = $filter_received_date;
+}
+
+if (!empty($filter_sender)) {
+    $where_conditions[] = "l.sender LIKE ?";
+    $params[] = '%' . $filter_sender . '%';
+}
+
+if (!empty($filter_subject)) {
+    $where_conditions[] = "l.subject LIKE ?";
+    $params[] = '%' . $filter_subject . '%';
+}
+
 $where_clause = !empty($where_conditions) ? 'WHERE ' . implode(' AND ', $where_conditions) : '';
 
-// Get all letters with their latest assignments and tracking info
+// Get all letters with their latest assignments
 $sql = "SELECT 
     l.letter_id,
     l.subject,
@@ -35,9 +53,7 @@ $sql = "SELECT
     u1.full_name as assigned_to_name,
     u2.full_name as assigned_by_name,
     la.assigned_date,
-    la.note,
-    th.action as latest_action,
-    th.timestamp as latest_timestamp
+    la.note
 FROM Letter l
 LEFT JOIN Letter_Assignment la ON l.letter_id = la.letter_id 
     AND la.assigned_date = (
@@ -47,12 +63,6 @@ LEFT JOIN Letter_Assignment la ON l.letter_id = la.letter_id
     )
 LEFT JOIN Users u1 ON la.assigned_to = u1.user_id
 LEFT JOIN Users u2 ON la.assigned_by = u2.user_id
-LEFT JOIN Tracking_History th ON l.letter_id = th.letter_id
-    AND th.timestamp = (
-        SELECT MAX(timestamp)
-        FROM Tracking_History th2
-        WHERE th2.letter_id = l.letter_id
-    )
 $where_clause
 ORDER BY l.entered_time DESC";
 
@@ -90,8 +100,8 @@ $stats = sqlsrv_fetch_array($stats_stmt, SQLSRV_FETCH_ASSOC);
         <form method="GET" action="track.php" class="filter-form">
             <div class="filter-row">
                 <div class="form-group">
-                    <label for="status">Status Filter:</label>
-                    <select id="status" name="status" onchange="this.form.submit()">
+                    <label for="status">Status:</label>
+                    <select id="status" name="status">
                         <option value="">All Statuses</option>
                         <option value="Pending" <?= $status_filter === 'Pending' ? 'selected' : '' ?>>Pending</option>
                         <option value="Assigned" <?= $status_filter === 'Assigned' ? 'selected' : '' ?>>Assigned</option>
@@ -99,8 +109,26 @@ $stats = sqlsrv_fetch_array($stats_stmt, SQLSRV_FETCH_ASSOC);
                     </select>
                 </div>
                 <div class="form-group">
-                    <a href="track.php" class="btn btn-secondary">Clear Filter</a>
+                    <label for="filter_subject">Subject:</label>
+                    <input type="text" id="filter_subject" name="filter_subject" 
+                           value="<?= htmlspecialchars($filter_subject) ?>" 
+                           placeholder="Search by subject">
                 </div>
+                <div class="form-group">
+                    <label for="filter_sender">Sender:</label>
+                    <input type="text" id="filter_sender" name="filter_sender" 
+                           value="<?= htmlspecialchars($filter_sender) ?>" 
+                           placeholder="Search by sender">
+                </div>
+                <div class="form-group">
+                    <label for="filter_received_date">Received Date:</label>
+                    <input type="date" id="filter_received_date" name="filter_received_date" 
+                           value="<?= htmlspecialchars($filter_received_date) ?>">
+                </div>
+            </div>
+            <div class="filter-actions">
+                <button type="submit" class="btn btn-primary">Apply Filters</button>
+                <a href="track.php" class="btn btn-secondary">Clear Filters</a>
             </div>
         </form>
     </div>
@@ -153,7 +181,6 @@ $stats = sqlsrv_fetch_array($stats_stmt, SQLSRV_FETCH_ASSOC);
                         <th>Status</th>
                         <th>Current Holder</th>
                         <th>Assigned Date</th>
-                        <th>Latest Action</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -172,9 +199,8 @@ $stats = sqlsrv_fetch_array($stats_stmt, SQLSRV_FETCH_ASSOC);
                         </td>
                         <td><?= htmlspecialchars($letter['assigned_to_name'] ?? 'Unassigned') ?></td>
                         <td><?= $letter['assigned_date'] ? date('Y-m-d H:i', strtotime($letter['assigned_date']->format('Y-m-d H:i:s'))) : 'N/A' ?></td>
-                        <td><?= htmlspecialchars($letter['latest_action'] ?? 'N/A') ?></td>
                         <td>
-                            <button onclick="showLetterDetails(<?= $letter['letter_id'] ?>)" class="btn btn-small">View Details</button>
+                            <button onclick="showLetterDetails('<?= htmlspecialchars($letter['letter_id'], ENT_QUOTES, 'UTF-8') ?>')" class="btn btn-small">View Details</button>
                         </td>
                     </tr>
                     <?php endforeach; ?>
@@ -200,14 +226,29 @@ $stats = sqlsrv_fetch_array($stats_stmt, SQLSRV_FETCH_ASSOC);
 <script>
 function showLetterDetails(letterId) {
     fetch('get_letter_details.php?letter_id=' + letterId)
-        .then(response => response.json())
+        .then(response => {
+            if (!response.ok) {
+                return response.json().then(data => {
+                    throw new Error(data.error || 'Failed to load letter details');
+                });
+            }
+            return response.json();
+        })
         .then(data => {
-            document.getElementById('letterDetails').innerHTML = data.html;
-            document.getElementById('letterModal').style.display = 'flex';
+            if (data.error) {
+                alert('Error: ' + data.error);
+                return;
+            }
+            if (data.html) {
+                document.getElementById('letterDetails').innerHTML = data.html;
+                document.getElementById('letterModal').style.display = 'flex';
+            } else {
+                alert('Error: Invalid response from server');
+            }
         })
         .catch(error => {
             console.error('Error:', error);
-            alert('Error loading letter details');
+            alert('Error loading letter details: ' + error.message);
         });
 }
 
@@ -253,9 +294,17 @@ document.getElementById('letterModal').addEventListener('click', function(e) {
 
 .filter-row {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: 20px;
     align-items: end;
+}
+
+.filter-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 15px;
+    padding-top: 15px;
+    border-top: 1px solid #e9ecef;
 }
 
 .form-group {
@@ -269,16 +318,20 @@ document.getElementById('letterModal').addEventListener('click', function(e) {
     color: #333;
 }
 
-.form-group select {
+.form-group select,
+.form-group input {
     padding: 10px 15px;
     border: 2px solid #ddd;
     border-radius: 6px;
     font-size: 14px;
     background: white;
     cursor: pointer;
+    width: 100%;
+    box-sizing: border-box;
 }
 
-.form-group select:focus {
+.form-group select:focus,
+.form-group input:focus {
     border-color: #007bff;
     outline: none;
     box-shadow: 0 0 0 3px rgba(0,123,255,0.1);
@@ -501,6 +554,25 @@ document.getElementById('letterModal').addEventListener('click', function(e) {
     color: #333;
     background: #e9ecef;
     border-radius: 50%;
+}
+
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+}
+
+.modal-box {
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
 }
 
 .modal-body {

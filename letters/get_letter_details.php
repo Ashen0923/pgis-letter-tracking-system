@@ -1,6 +1,9 @@
 <?php
 session_start();
 
+// Set JSON header early
+header('Content-Type: application/json');
+
 // Check if user is logged in
 if (!isset($_SESSION['user_id'])) {
     http_response_code(401);
@@ -16,7 +19,7 @@ if (!isset($_GET['letter_id'])) {
     exit;
 }
 
-$letter_id = (int)$_GET['letter_id'];
+$letter_id = trim($_GET['letter_id']);
 
 // Get letter details
 $sql = "SELECT 
@@ -43,6 +46,18 @@ LEFT JOIN Users u2 ON la.assigned_by = u2.user_id
 WHERE l.letter_id = ?";
 
 $stmt = sqlsrv_query($conn, $sql, array($letter_id));
+
+if ($stmt === false) {
+    http_response_code(500);
+    $errors = sqlsrv_errors();
+    $error_msg = 'Database error occurred';
+    if ($errors) {
+        $error_msg = 'Database error: ' . $errors[0]['message'];
+    }
+    echo json_encode(['error' => $error_msg]);
+    exit;
+}
+
 $letter = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC);
 
 if (!$letter) {
@@ -69,6 +84,9 @@ if ($stmt_history !== false) {
     while ($row = sqlsrv_fetch_array($stmt_history, SQLSRV_FETCH_ASSOC)) {
         $history[] = $row;
     }
+} else {
+    // Log error but don't fail - tracking history is optional
+    error_log('Error fetching tracking history: ' . print_r(sqlsrv_errors(), true));
 }
 
 // Generate HTML
@@ -142,7 +160,6 @@ $html .= '
 .timeline-details { color: #555; font-size: 0.9em; }
 </style>';
 
-header('Content-Type: application/json');
 echo json_encode(['html' => $html]);
 ?>
 

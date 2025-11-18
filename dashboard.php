@@ -94,8 +94,14 @@ $userRole = $_SESSION['role'];
                 <a href="letters/update_letter.php" class="btn">Update Letters</a>
             </div>
 
-        <?php elseif ($userRole === 'Officer'): ?>
-            <!-- Officer-specific content -->
+            <div class="card">
+                <h3>👔 Go to Director's</h3>
+                <p>Access Director's system to perform Director's functionalities.</p>
+                <a href="director_login.php" class="btn">Access Director</a>
+            </div>
+
+        <?php elseif ($userRole === 'Officer' || $userRole === 'Director' || $userRole === 'Deputy Registrar' || $userRole === 'Assistant Registrar' || $userRole === 'Deputy Bursor'): ?>
+            <!-- Officer/Director/Other Officers-specific content -->
             <div class="card">
                 <h3>📊 Track Letters</h3>
                 <p>Monitor the progress of all letters globally with filtering options.</p>
